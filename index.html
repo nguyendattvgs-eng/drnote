@@ -1,0 +1,289 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <title>Task Manager</title>
+
+  <style>
+    body {
+      font-family: Arial;
+      display: flex;
+      margin: 0;
+    }
+
+    .left {
+      width: 30%;
+      border-right: 1px solid #ccc;
+      padding: 10px;
+    }
+
+    .right {
+      width: 70%;
+      padding: 10px;
+    }
+
+    h3 {
+      margin-top: 0;
+    }
+
+    input, button {
+      padding: 6px;
+      margin: 4px 0;
+    }
+
+    button {
+      cursor: pointer;
+    }
+
+    .topic {
+      padding: 8px;
+      cursor: pointer;
+      border-bottom: 1px solid #eee;
+    }
+
+    .topic:hover {
+      background: #f0f0f0;
+    }
+
+    .active {
+      background: #d0ebff;
+    }
+
+    .done {
+      text-decoration: line-through;
+      color: gray;
+    }
+
+    .overdue {
+      color: red;
+    }
+
+    .note {
+      padding: 6px;
+      border-bottom: 1px solid #eee;
+    }
+
+    .empty {
+      color: gray;
+      font-style: italic;
+    }
+  </style>
+</head>
+
+<body>
+
+<div class="left">
+  <h3>Topics</h3>
+
+  <input id="newTopic" placeholder="New topic">
+  <button onclick="addTopic()">+ Add</button>
+
+  <div id="topics"></div>
+</div>
+
+<div class="right">
+  <h3>Notes</h3>
+
+  <input id="newNote" placeholder="New note">
+  <input type="date" id="deadline">
+  <button onclick="addNote()">+ Add</button>
+
+  <div id="notes"></div>
+</div>
+
+<script>
+const API = "https://script.google.com/macros/s/AKfycbyk9-GYgDLjKtXGmnCoAknPTU0F6IR1QfoIkJOYHBPQLy-G-4L79kJC6n_SgDe7OKAA/exec"; // ⚠️ thay link
+
+let currentTopic = null;
+
+/* ======================
+   LOAD TOPICS
+====================== */
+async function loadTopics() {
+  try {
+    const res = await fetch(API + "?action=getTopics");
+    const data = await res.json();
+
+    const container = document.getElementById("topics");
+
+    if (!data.length) {
+      container.innerHTML = '<div class="empty">No topics</div>';
+      return;
+    }
+
+    container.innerHTML = data.map(t => `
+      <div class="topic ${t.id === currentTopic ? 'active' : ''}"
+           onclick="selectTopic('${t.id}')">
+        ${t.title} - ${t.status}
+      </div>
+    `).join("");
+
+  } catch (err) {
+    alert("Load topics lỗi: " + err);
+  }
+}
+
+/* ======================
+   SELECT TOPIC
+====================== */
+function selectTopic(id) {
+  currentTopic = id;
+  loadTopics();
+  loadNotes();
+}
+
+/* ======================
+   LOAD NOTES
+====================== */
+async function loadNotes() {
+  if (!currentTopic) {
+    document.getElementById("notes").innerHTML =
+      '<div class="empty">Select a topic</div>';
+    return;
+  }
+
+  try {
+    const res = await fetch(API + "?action=getNotes&topicId=" + currentTopic);
+    const data = await res.json();
+
+    const today = new Date();
+    const container = document.getElementById("notes");
+
+    if (!data.length) {
+      container.innerHTML = '<div class="empty">No notes</div>';
+      return;
+    }
+
+    container.innerHTML = data.map(n => {
+      const isOverdue =
+        !n.done &&
+        n.deadline &&
+        new Date(n.deadline) < today;
+
+      return `
+        <div class="note ${n.done ? 'done' : ''} ${isOverdue ? 'overdue' : ''}">
+          <input type="checkbox"
+            ${n.done ? "checked" : ""}
+            onchange="toggleNote('${n.id}', this.checked)"
+          >
+          ${n.content}
+          <small>(${n.deadline || ""})</small>
+        </div>
+      `;
+    }).join("");
+
+  } catch (err) {
+    alert("Load notes lỗi: " + err);
+  }
+}
+
+/* ======================
+   ADD TOPIC
+====================== */
+async function addTopic() {
+  const input = document.getElementById("newTopic");
+  const title = input.value.trim();
+
+  if (!title) {
+    alert("Nhập tên topic!");
+    return;
+  }
+
+  try {
+    await fetch(API, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({
+        action: "addTopic",
+        title
+      })
+    });
+
+    input.value = "";
+    loadTopics();
+
+  } catch (err) {
+    alert("Add topic lỗi: " + err);
+  }
+}
+
+/* ======================
+   ADD NOTE
+====================== */
+async function addNote() {
+  if (!currentTopic) {
+    alert("Chọn topic trước!");
+    return;
+  }
+
+  const contentInput = document.getElementById("newNote");
+  const deadlineInput = document.getElementById("deadline");
+
+  const content = contentInput.value.trim();
+  const deadline = deadlineInput.value;
+
+  if (!content) {
+    alert("Nhập nội dung note!");
+    return;
+  }
+
+  try {
+    await fetch(API, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({
+        action: "addNote",
+        topicId: currentTopic,
+        content,
+        deadline
+      })
+    });
+
+    contentInput.value = "";
+    deadlineInput.value = "";
+
+    loadNotes();
+    loadTopics();
+
+  } catch (err) {
+    alert("Add note lỗi: " + err);
+  }
+}
+
+/* ======================
+   TOGGLE NOTE
+====================== */
+async function toggleNote(id, done) {
+  try {
+    await fetch(API, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({
+        action: "toggleNote",
+        noteId: id,
+        done
+      })
+    });
+
+    loadNotes();
+    loadTopics();
+
+  } catch (err) {
+    alert("Update lỗi: " + err);
+  }
+}
+
+/* ======================
+   INIT
+====================== */
+loadTopics();
+</script>
+
+</body>
+</html>
